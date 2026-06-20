@@ -1,0 +1,316 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  admin
+  manager
+  carer
+  nurse
+}
+
+enum CareHomeType {
+  residential
+  nursing
+}
+
+enum ResidentStatus {
+  active
+  discharged
+  deceased
+}
+
+enum RiskLevel {
+  low
+  medium
+  high
+  critical
+}
+
+enum NoteType {
+  daily
+  observation
+  handover
+  incident
+  family
+}
+
+enum Sentiment {
+  positive
+  neutral
+  concerning
+}
+
+enum MedicationStatus {
+  given
+  refused
+  omitted
+  delayed
+}
+
+enum MobilityLevel {
+  independent
+  assisted
+  wheelchair
+  bedbound
+}
+
+enum RiskType {
+  dehydration
+  infection
+  fall
+  medication
+  pressure_sore
+  deterioration
+  uti
+}
+
+enum AlertSeverity {
+  low
+  medium
+  high
+  critical
+}
+
+enum AlertStatus {
+  active
+  acknowledged
+  resolved
+  escalated
+}
+
+enum IncidentType {
+  fall
+  medication_error
+  behaviour_change
+  skin_integrity
+  other
+}
+
+model CareHome {
+  id        String       @id @default(cuid())
+  name      String
+  address   String
+  postcode  String
+  type      CareHomeType
+  capacity  Int
+  cqcRating String?
+  cqcId     String?      @unique
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  residents Resident[]
+  users     User[]
+
+  @@map("care_homes")
+}
+
+model User {
+  id         String   @id @default(cuid())
+  name       String
+  email      String   @unique
+  password   String
+  role       UserRole
+  careHomeId String?
+  pin             String?
+  expoPushToken   String?
+  pushPlatform    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  careHome            CareHome?          @relation(fields: [careHomeId], references: [id])
+  careNotes           CareNote[]
+  medicationsGiven    MedicationRecord[] @relation("AdministeredBy")
+  vitalsRecorded      VitalsRecord[]     @relation("RecordedBy")
+  incidentsReported   Incident[]         @relation("ReportedBy")
+  alertsAcknowledged  RiskAlert[]        @relation("AcknowledgedBy")
+
+  @@map("users")
+}
+
+model Resident {
+  id              String         @id @default(cuid())
+  careHomeId      String
+  firstName       String
+  lastName        String
+  dateOfBirth     DateTime
+  roomNumber      String
+  admissionDate   DateTime
+  nhsNumber       String?        @unique
+  gpName          String?
+  gpPractice      String?
+  knownConditions String[]
+  allergies       String[]
+  riskLevel       RiskLevel      @default(low)
+  status          ResidentStatus @default(active)
+  photoUrl        String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  dataRetentionDate DateTime?
+
+  careHome         CareHome          @relation(fields: [careHomeId], references: [id])
+  careNotes        CareNote[]
+  medications      MedicationRecord[]
+  fluidIntakes     FluidIntake[]
+  mobilityLogs     MobilityLog[]
+  vitalsRecords    VitalsRecord[]
+  riskAlerts       RiskAlert[]
+  incidents        Incident[]
+
+  @@map("residents")
+}
+
+model CareNote {
+  id              String     @id @default(cuid())
+  residentId      String
+  authorId        String
+  timestamp       DateTime   @default(now())
+  noteType        NoteType
+  content         String
+  sentiment       Sentiment?
+  flaggedKeywords String[]
+  aiAnalysis      Json?
+  createdAt       DateTime   @default(now())
+
+  resident Resident @relation(fields: [residentId], references: [id])
+  author   User     @relation(fields: [authorId], references: [id])
+
+  @@index([residentId, timestamp])
+  @@map("care_notes")
+}
+
+model MedicationRecord {
+  id              String           @id @default(cuid())
+  residentId      String
+  medicationName  String
+  dosage          String
+  frequency       String
+  route           String
+  prescribedDate  DateTime
+  administeredAt  DateTime?
+  administeredBy  String?
+  status          MedicationStatus
+  notes           String?
+  createdAt       DateTime         @default(now())
+
+  resident     Resident @relation(fields: [residentId], references: [id])
+  administerer User?    @relation("AdministeredBy", fields: [administeredBy], references: [id])
+
+  @@index([residentId, administeredAt])
+  @@map("medication_records")
+}
+
+model FluidIntake {
+  id                 String   @id @default(cuid())
+  residentId         String
+  timestamp          DateTime @default(now())
+  type               String
+  amountMl           Int
+  assistanceRequired Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  resident Resident @relation(fields: [residentId], references: [id])
+
+  @@index([residentId, timestamp])
+  @@map("fluid_intakes")
+}
+
+model MobilityLog {
+  id            String        @id @default(cuid())
+  residentId    String
+  timestamp     DateTime      @default(now())
+  mobilityLevel MobilityLevel
+  fallRisk      Int           @default(1)
+  recentFalls   Int           @default(0)
+  notes         String?
+  createdAt     DateTime      @default(now())
+
+  resident Resident @relation(fields: [residentId], references: [id])
+
+  @@index([residentId, timestamp])
+  @@map("mobility_logs")
+}
+
+model VitalsRecord {
+  id                     String   @id @default(cuid())
+  residentId             String
+  timestamp              DateTime @default(now())
+  temperature            Float?
+  bloodPressureSystolic  Int?
+  bloodPressureDiastolic Int?
+  heartRate              Int?
+  oxygenSaturation       Float?
+  respiratoryRate        Int?
+  newsScore              Int?
+  recordedBy             String?
+  createdAt              DateTime @default(now())
+
+  resident Resident @relation(fields: [residentId], references: [id])
+  recorder User?    @relation("RecordedBy", fields: [recordedBy], references: [id])
+
+  @@index([residentId, timestamp])
+  @@map("vitals_records")
+}
+
+model RiskAlert {
+  id             String        @id @default(cuid())
+  residentId     String
+  detectedAt     DateTime      @default(now())
+  riskType       RiskType
+  severity       AlertSeverity
+  evidence       Json
+  recommendation String
+  status         AlertStatus   @default(active)
+  acknowledgedBy String?
+  resolvedAt     DateTime?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  resident     Resident @relation(fields: [residentId], references: [id])
+  acknowledger User?    @relation("AcknowledgedBy", fields: [acknowledgedBy], references: [id])
+
+  @@index([residentId, detectedAt])
+  @@index([status])
+  @@map("risk_alerts")
+}
+
+model Incident {
+  id               String        @id @default(cuid())
+  residentId       String
+  reportedBy       String
+  timestamp        DateTime      @default(now())
+  type             IncidentType
+  description      String
+  severity         AlertSeverity
+  actionTaken      String?
+  outcome          String?
+  hospitalTransfer Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+
+  resident Resident @relation(fields: [residentId], references: [id])
+  reporter User     @relation("ReportedBy", fields: [reportedBy], references: [id])
+
+  @@index([residentId, timestamp])
+  @@map("incidents")
+}
+
+model DemoRequest {
+  id            String   @id @default(cuid())
+  fullName      String
+  jobTitle      String
+  careHomeName  String
+  numberOfBeds  Int
+  email         String
+  phone         String
+  bestTime      String
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@map("demo_requests")
+}
